@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { pool } from '../database/database.js';
-import type { RowDataPacket } from 'mysql2';
+import type { RowDataPacket, ResultSetHeader  } from 'mysql2';
+
 
 type Goal = {
   id: number;
@@ -46,18 +47,24 @@ export class GoalsService {
     return goals;
   }
 
-  getGoal(id: number): Goal{
-    // this.goals에서
-    // goal.id === id인 Goal을 찾아 반환
-    const goal = this.goals.find((goal) => {
-        return goal.id === id
-    });
+  async getGoal(id: number): Promise<Goal>{
+    const [rows] = await pool.query<GoalRow[]>(
+      'SELECT * FROM goals WHERE id = ?',
+      // ? 안에 들어갈 파라미터 바인딩은 pool.query의 두번째 인자에 들어간다.
+      [id]
+    );
 
-    if (goal === undefined) {
-        throw new NotFoundException('Goal을 찾을 수 없습니다.');
+    const row = rows[0];
+
+    if (row === undefined) {
+      throw new NotFoundException('Goal을 찾을 수 없습니다.')
+    };
+
+    return {
+      id: row.id,
+      name: row.name,
+      goalAmount: row.goal_amount
     }
-
-    return goal;
   }
 
   createGoal(name: string, goalAmount: number): Goal {
@@ -87,12 +94,24 @@ export class GoalsService {
     return newGoal;
   }
 
-  updateGoal(id: number, name?: string, goalAmount?: number): Goal {
+  async updateGoal(id: number, name?: string, goalAmount?: number): Promise<Goal> {
     // TODO: this.getGoal(id)를 호출해서
     // 기존 목표를 goal 변수에 저장하기 
-    const goal = this.getGoal(id);
+    const goal = await this.getGoal(id);
+    // ??는 왼쪽값이 null 또는 undefined일때만 오른쪽 값을 사용
     goal.name = name ?? goal.name;
     goal.goalAmount = goalAmount ?? goal.goalAmount;
+
+    const [result] = await pool.query<ResultSetHeader>(
+      'UPDATE goals SET name = ?, goal_amount = ? WHERE id = ?',
+      [goal.name, goal.goalAmount, id]
+    );
+    // affectedRows는 영향받은 행의 개수 
+    // 여러 요청이 동시에 처리되면서 조회되고 삭제가 된 후에 수정을 하게 되었을 경우
+    // affectedRows가 0을 반환하게 될것이므로 해당 예외처리 작성 
+    if (result.affectedRows === 0){
+      throw new NotFoundException('수정할 목표를 찾을 수 없습니다.')
+    }
 
     return goal;
   }
