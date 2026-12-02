@@ -58,7 +58,7 @@ export class GoalsController {
   }
 
   @Delete(':id')
-  deleteGoal(@Param('id', ParseIntPipe) id:number): void  {
+  deleteGoal(@Param('id', ParseIntPipe) id:number): Promise<void>  {
     return this.goalsService.deleteGoal(
       id
     )

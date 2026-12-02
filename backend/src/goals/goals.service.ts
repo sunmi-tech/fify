@@ -21,7 +21,6 @@ interface GoalRow extends RowDataPacket {
 // NestJS가 이 클래스를 관리하고, 필요한 곳에 제공할 수 있게한다.
 @Injectable()
 export class GoalsService {
-  private nextId = 3;
 
   private handleDatabaseError(error: unknown): never {
     //1. 네 가지 조건을 활용한 타입 가드
@@ -39,19 +38,6 @@ export class GoalsService {
     //2. 중복 오류라면 ConfilctException 발생
     //3. 중복 오류가 아니라면 기존 오류 전파
   }
-
-  private readonly goals: Goal[] = [
-    {
-      id: 1,
-      name: '10억만들기',
-      goalAmount: 1_000_000_000,
-    },
-    {
-      id: 2,
-      name: '여행자금',
-      goalAmount: 20_000_000,
-    },
-  ];
 
   async getGoals(): Promise<Goal[]> {
     const [rows] = await pool.query<GoalRow[]>('SELECT * FROM goals');
@@ -139,13 +125,12 @@ export class GoalsService {
     }
   }
 
-  deleteGoal(id: number): void {
-    const index = this.goals.findIndex((goal) => goal.id === id);
-
-    if (index === -1) {
+  async deleteGoal(id: number): Promise<void> {
+    const [result] = await pool.query<ResultSetHeader>('DELETE FROM goals WHERE id = ?',
+      [id]
+    );
+    if (result.affectedRows === 0) {
       throw new NotFoundException('삭제할 목표를 찾을 수 없습니다.');
     }
-
-    this.goals.splice(index, 1);
   }
 }
