@@ -23,6 +23,23 @@ interface GoalRow extends RowDataPacket {
 export class GoalsService {
   private nextId = 3;
 
+  private handleDatabaseError(error: unknown): never {
+    //1. 네 가지 조건을 활용한 타입 가드
+    if (
+      error !== null &&
+      // typeof는 검사 결과를 문자열로 반환
+      typeof error === 'object' &&
+      // in 연산자는 왼쪽에 속성명, 오른쪽에 검사할 객체
+      'code' in error &&
+      error.code === 'ER_DUP_ENTRY'
+    ) {
+      throw new ConflictException('중복된 목표 이름입니다.');
+    }
+    throw error;
+    //2. 중복 오류라면 ConfilctException 발생
+    //3. 중복 오류가 아니라면 기존 오류 전파
+  }
+
   private readonly goals: Goal[] = [
     {
       id: 1,
@@ -89,16 +106,7 @@ export class GoalsService {
       };
       return newGoal;
     } catch (error) {
-      if(
-        error !== null &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === 'ER_DUP_ENTRY'
-      ){
-        throw new ConflictException('중복된 목표 이름입니다.')
-      }
-
-      throw error;
+      this.handleDatabaseError(error);
     }
   }
 
@@ -114,18 +122,21 @@ export class GoalsService {
     goal.name = name ?? goal.name;
     goal.goalAmount = goalAmount ?? goal.goalAmount;
 
-    const [result] = await pool.query<ResultSetHeader>(
-      'UPDATE goals SET name = ?, goal_amount = ? WHERE id = ?',
-      [goal.name, goal.goalAmount, id],
-    );
-    // affectedRows는 영향받은 행의 개수
-    // 여러 요청이 동시에 처리되면서 조회되고 삭제가 된 후에 수정을 하게 되었을 경우
-    // affectedRows가 0을 반환하게 될것이므로 해당 예외처리 작성
-    if (result.affectedRows === 0) {
-      throw new NotFoundException('수정할 목표를 찾을 수 없습니다.');
+    try {
+      const [result] = await pool.query<ResultSetHeader>(
+        'UPDATE goals SET name = ?, goal_amount = ? WHERE id = ?',
+        [goal.name, goal.goalAmount, id],
+      );
+      // affectedRows는 영향받은 행의 개수
+      // 여러 요청이 동시에 처리되면서 조회되고 삭제가 된 후에 수정을 하게 되었을 경우
+      // affectedRows가 0을 반환하게 될것이므로 해당 예외처리 작성
+      if (result.affectedRows === 0) {
+        throw new NotFoundException('수정할 목표를 찾을 수 없습니다.');
+      }
+      return goal;
+    } catch (error) {
+      this.handleDatabaseError(error);
     }
-
-    return goal;
   }
 
   deleteGoal(id: number): void {
