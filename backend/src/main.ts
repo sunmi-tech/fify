@@ -7,6 +7,9 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   // 서버가 3000 포트에서 요청을 기다린다.
 
+  // 운영체제의 종료 신호를 감지하여 생명주기 훅을 실행
+  app.enableShutdownHooks();
+
   app.enableCors({
     origin: 'http://localhost:5173',
   });

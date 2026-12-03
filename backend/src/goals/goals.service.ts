@@ -3,8 +3,8 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
-import { pool } from '../database/database.js';
 import type { RowDataPacket, ResultSetHeader } from 'mysql2';
+import { DatabaseService } from '../database/database.service.js';
 
 type Goal = {
   id: number;
@@ -18,9 +18,13 @@ interface GoalRow extends RowDataPacket {
   goal_amount: number;
 }
 
-// NestJS가 이 클래스를 관리하고, 필요한 곳에 제공할 수 있게한다.
+// NestJS가 이 클래스를 관리하고, 필요한 곳에 제공할 수 있게한다. DI
 @Injectable()
 export class GoalsService {
+  // 생성자 주입 코드 작성 
+  constructor(
+    private readonly databaseService: DatabaseService
+  ){}
 
   private handleDatabaseError(error: unknown): never {
     //1. 네 가지 조건을 활용한 타입 가드
@@ -40,7 +44,7 @@ export class GoalsService {
   }
 
   async getGoals(): Promise<Goal[]> {
-    const [rows] = await pool.query<GoalRow[]>('SELECT * FROM goals');
+    const [rows] = await this.databaseService.query<GoalRow[]>('SELECT * FROM goals');
 
     const goals = rows.map((row) => {
       return {
@@ -54,7 +58,7 @@ export class GoalsService {
   }
 
   async getGoal(id: number): Promise<Goal> {
-    const [rows] = await pool.query<GoalRow[]>(
+    const [rows] = await this.databaseService.query<GoalRow[]>(
       'SELECT * FROM goals WHERE id = ?',
       // ? 안에 들어갈 파라미터 바인딩은 pool.query의 두번째 인자에 들어간다.
       [id],
@@ -79,7 +83,7 @@ export class GoalsService {
     // boolean을 반
 
     try {
-      const [result] = await pool.query<ResultSetHeader>(
+      const [result] = await this.databaseService.query<ResultSetHeader>(
         'INSERT INTO goals (name, goal_amount) VALUES (?,?)',
         [name, goalAmount],
       );
@@ -109,7 +113,7 @@ export class GoalsService {
     goal.goalAmount = goalAmount ?? goal.goalAmount;
 
     try {
-      const [result] = await pool.query<ResultSetHeader>(
+      const [result] = await this.databaseService.query<ResultSetHeader>(
         'UPDATE goals SET name = ?, goal_amount = ? WHERE id = ?',
         [goal.name, goal.goalAmount, id],
       );
@@ -126,7 +130,7 @@ export class GoalsService {
   }
 
   async deleteGoal(id: number): Promise<void> {
-    const [result] = await pool.query<ResultSetHeader>('DELETE FROM goals WHERE id = ?',
+    const [result] = await this.databaseService.query<ResultSetHeader>('DELETE FROM goals WHERE id = ?',
       [id]
     );
     if (result.affectedRows === 0) {
