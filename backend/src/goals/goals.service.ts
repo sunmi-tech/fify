@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import type { RowDataPacket, ResultSetHeader } from 'mysql2';
 import { DatabaseService } from '../database/database.service.js';
+import { isDuplicateEntryError } from '../database/database-error.util.js';
 
 type Goal = {
   id: number;
@@ -29,12 +30,7 @@ export class GoalsService {
   private handleDatabaseError(error: unknown): never {
     //1. 네 가지 조건을 활용한 타입 가드
     if (
-      error !== null &&
-      // typeof는 검사 결과를 문자열로 반환
-      typeof error === 'object' &&
-      // in 연산자는 왼쪽에 속성명, 오른쪽에 검사할 객체
-      'code' in error &&
-      error.code === 'ER_DUP_ENTRY'
+      isDuplicateEntryError(error)
     ) {
       throw new ConflictException('중복된 목표 이름입니다.');
     }
