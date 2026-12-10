@@ -7,12 +7,16 @@ import {
   Body,
   Patch,
   Delete,
+  UseGuards,
 } from '@nestjs/common';
 import { GoalsService } from './goals.service.js';
 import { CreateGoalDto } from './dto/create-goal.dto.js';
 import { UpdatedGoalDto } from './dto/update-goal.dto.js';
+import { AuthGuard } from '../auth/auth.guard.js';
+import { CurrentUserId } from '../auth/decorators/current-user-id.decorator.js';
 
 // /goals로 들어오는 HTTP 요청을 이 Controller가 담당한다.
+@UseGuards(AuthGuard)
 @Controller('goals')
 export class GoalsController {
   // constructor는 클래스로 객체가 만들어질때 실행되는 특별한 매서드
@@ -23,7 +27,7 @@ export class GoalsController {
   @Get()
   // 사람이 코드를 읽기 쉽게 우리가 의미 있게 붙이는 것일 뿐인 이름
   // Goal 목록조회 API
-  getGoals() {
+  getGoals(@CurrentUserId() userId: number) {
     // getGoals는 함수 그자체
     // getGoals() 는 함수 실행
     return this.goalsService.getGoals();

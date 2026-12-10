@@ -13,12 +13,14 @@ import { ConfigService } from '@nestjs/config';
             return { 
                 secret: configService.getOrThrow<string>('JWT_SECRET'),
                 signOptions: {
-                    expiresIn: '15m'
+                    expiresIn: '15m',
+                    algorithm: 'HS256'
                 }
             } 
         }
     })],
     providers: [AuthService],
-    controllers: [AuthController]
+    controllers: [AuthController],
+    exports: [JwtModule]
 })
 export class AuthModule {}
