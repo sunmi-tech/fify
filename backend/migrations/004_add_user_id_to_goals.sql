@@ -1,0 +1,2 @@
+ALTER TABLE goals
+ADD COLUMN user_id INT NULL;

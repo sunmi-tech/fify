@@ -39,25 +39,26 @@ export class GoalsService {
     //3. 중복 오류가 아니라면 기존 오류 전파
   }
 
-  async getGoals(): Promise<Goal[]> {
-    const [rows] = await this.databaseService.query<GoalRow[]>('SELECT * FROM goals');
+  async getGoals(userId: number): Promise<Goal[]> {
+    const [rows] = await this.databaseService.query<GoalRow[]>('SELECT * FROM goals WHERE user_id = ?', [userId]);
 
     const goals = rows.map((row) => {
       return {
         id: row.id,
         name: row.name,
         goalAmount: row.goal_amount,
+
       };
     });
 
     return goals;
   }
 
-  async getGoal(id: number): Promise<Goal> {
+  async getGoal(id: number, userId: number): Promise<Goal> {
     const [rows] = await this.databaseService.query<GoalRow[]>(
-      'SELECT * FROM goals WHERE id = ?',
+      'SELECT * FROM goals WHERE id = ? AND user_id = ?',
       // ? 안에 들어갈 파라미터 바인딩은 pool.query의 두번째 인자에 들어간다.
-      [id],
+      [id, userId],
     );
 
     const row = rows[0];
@@ -73,15 +74,15 @@ export class GoalsService {
     };
   }
 
-  async createGoal(name: string, goalAmount: number): Promise<Goal> {
+  async createGoal(name: string, goalAmount: number, userId: number): Promise<Goal> {
     // some()은 JavaScript 배열 매소드로, 배열의 요소 중,
     // 주어진 조건을 만족하는 요소가 하나라도 존재하는지 검사하는 매소드로
     // boolean을 반
 
     try {
       const [result] = await this.databaseService.query<ResultSetHeader>(
-        'INSERT INTO goals (name, goal_amount) VALUES (?,?)',
-        [name, goalAmount],
+        'INSERT INTO goals (name, goal_amount, user_id) VALUES (?,?,?)',
+        [name, goalAmount, userId],
       );
 
       // 1. 새 Goal 객체 생성
@@ -98,20 +99,21 @@ export class GoalsService {
 
   async updateGoal(
     id: number,
-    name?: string,
-    goalAmount?: number,
+    name: string | undefined,
+    goalAmount: number | undefined,
+    userId: number,
   ): Promise<Goal> {
     // TODO: this.getGoal(id)를 호출해서
     // 기존 목표를 goal 변수에 저장하기
-    const goal = await this.getGoal(id);
+    const goal = await this.getGoal(id, userId);
     // ??는 왼쪽값이 null 또는 undefined일때만 오른쪽 값을 사용
     goal.name = name ?? goal.name;
     goal.goalAmount = goalAmount ?? goal.goalAmount;
 
     try {
       const [result] = await this.databaseService.query<ResultSetHeader>(
-        'UPDATE goals SET name = ?, goal_amount = ? WHERE id = ?',
-        [goal.name, goal.goalAmount, id],
+        'UPDATE goals SET name = ?, goal_amount = ? WHERE id = ? AND user_id = ?',
+        [goal.name, goal.goalAmount, id, userId],
       );
       // affectedRows는 영향받은 행의 개수
       // 여러 요청이 동시에 처리되면서 조회되고 삭제가 된 후에 수정을 하게 되었을 경우
@@ -125,9 +127,9 @@ export class GoalsService {
     }
   }
 
-  async deleteGoal(id: number): Promise<void> {
-    const [result] = await this.databaseService.query<ResultSetHeader>('DELETE FROM goals WHERE id = ?',
-      [id]
+  async deleteGoal(id: number, userId: number): Promise<void> {
+    const [result] = await this.databaseService.query<ResultSetHeader>('DELETE FROM goals WHERE id = ? AND user_id = ?',
+      [id, userId]
     );
     if (result.affectedRows === 0) {
       throw new NotFoundException('삭제할 목표를 찾을 수 없습니다.');
