@@ -1,0 +1,5 @@
+CREATE TABLE goals (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    name VARCHAR(100) NOT NULL,
+    goal_amount BIGINT NOT NULL
+);
