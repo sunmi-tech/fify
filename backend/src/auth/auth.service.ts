@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, ConflictException, UnauthorizedExcepti
 import { UsersService } from '../users/users.service.js';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcrypt';
+import { randomBytes, createHash, randomUUID } from 'node:crypto';
 
 type UserResponse = {
     id: number;
@@ -15,9 +16,18 @@ type LoginResponse = {
     user : UserResponse;
 }
 
+type RefreshTokenData = {
+    refreshToken: string;
+    tokenHash: string;
+    familyId: string;
+    expiresAt: Date;
+}
+
 @Injectable()
 export class AuthService {
     constructor(private readonly usersService: UsersService, private readonly jwtService: JwtService){}
+
+    private readonly REFRESH_TOKEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
     async register(email: string, password: string): Promise<RegisterResponse>{
         // 비밀번호 바이트 검증 
@@ -77,6 +87,38 @@ export class AuthService {
         }
     }
 
+    private generateRefreshToken(): string {
+        // 직접작성
+        const refreshToken = randomBytes(32).toString('hex');
+        return refreshToken;
+    }
 
+    private hashRefreshToken(token: string): string {
+        const tokenHash = createHash('sha256').update(token).digest('hex');
 
+        return tokenHash;
+    }
+
+    private generateFamilyId(): string {
+        return randomUUID();
+    }
+
+    private generateRefreshTokenExpiresAt(): Date {
+        const expiresAt = Date.now() + this.REFRESH_TOKEN_TTL_MS;
+        return new Date(expiresAt);
+    }
+
+    private createRefreshTokenData(): RefreshTokenData{
+        const refreshToken = this.generateRefreshToken();
+        const tokenHash = this.hashRefreshToken(refreshToken);
+        const familyId = this.generateFamilyId();
+        const expiresAt = this.generateRefreshTokenExpiresAt();
+
+        return {
+            refreshToken,
+            tokenHash,
+            familyId,
+            expiresAt
+        }
+    }
 }
