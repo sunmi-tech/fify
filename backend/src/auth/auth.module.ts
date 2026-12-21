@@ -4,6 +4,8 @@ import { AuthService } from './auth.service.js';
 import { AuthController } from './auth.controller.js';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { RefreshTokensService } from './refresh-tokens.service.js';
+import { DatabaseModule } from '../database/database.module.js';
 
 @Module({
     imports: [UsersModule, JwtModule.registerAsync({
@@ -18,8 +20,8 @@ import { ConfigService } from '@nestjs/config';
                 }
             } 
         }
-    })],
-    providers: [AuthService],
+    }), DatabaseModule],
+    providers: [AuthService, RefreshTokensService],
     controllers: [AuthController],
     exports: [JwtModule]
 })

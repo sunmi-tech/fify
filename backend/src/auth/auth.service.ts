@@ -3,6 +3,7 @@ import { UsersService } from '../users/users.service.js';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcrypt';
 import { randomBytes, createHash, randomUUID } from 'node:crypto';
+import { RefreshTokensService } from './refresh-tokens.service.js';
 
 type UserResponse = {
     id: number;
@@ -25,7 +26,7 @@ type RefreshTokenData = {
 
 @Injectable()
 export class AuthService {
-    constructor(private readonly usersService: UsersService, private readonly jwtService: JwtService){}
+    constructor(private readonly usersService: UsersService, private readonly jwtService: JwtService, private readonly refreshTokensService: RefreshTokensService){}
 
     private readonly REFRESH_TOKEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -119,6 +120,26 @@ export class AuthService {
             tokenHash,
             familyId,
             expiresAt
+        }
+    }
+
+    async refresh(refreshToken: string){
+        const tokenHash = this.hashRefreshToken(refreshToken);
+        const storedToken = await this.refreshTokensService.findByTokenHash(tokenHash);
+
+        if (!storedToken){
+            throw new UnauthorizedException('유효하지 않은 Refresh Token 입니다.')
+        }
+
+        // 만료 여부 검증 
+        if (storedToken.expires_at.getTime() <= Date.now()){
+            throw new UnauthorizedException('유효하지 않은 Refresh Token 입니다.')
+        }
+
+        // 폐기 여부 검증 
+        if(storedToken.revoked_at !== null){
+            await this.refreshTokensService.revokeTokenFamily(storedToken.family_id);
+            throw new UnauthorizedException('유효하지 않은 Refresh Token 입니다.')
         }
     }
 }

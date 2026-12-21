@@ -32,7 +32,8 @@ export class DatabaseService implements OnModuleDestroy {
             port,
             user,
             password,
-            database
+            database,
+            timezone: 'Z'
         });
     }
 
