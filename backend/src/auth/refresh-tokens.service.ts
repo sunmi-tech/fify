@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
-import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import type { ResultSetHeader, RowDataPacket, PoolConnection } from 'mysql2/promise';
 
 interface RefreshTokenRow extends RowDataPacket {
     id: number;
@@ -16,22 +16,27 @@ interface RefreshTokenRow extends RowDataPacket {
 export class RefreshTokensService {
   constructor(private readonly databaseService: DatabaseService) {}
 
-  async createRefreshToken(
+async createRefreshToken(
     userId: number,
     familyId: string,
     tokenHash: string,
     expiresAt: Date,
-  ): Promise<number> {
-    const [result] = await this.databaseService.query<ResultSetHeader>(
-      'INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at) VALUES (?, ?, ?, ?)',
-      [userId, familyId, tokenHash, expiresAt]
+    connection?: PoolConnection
+): Promise<number> {
+    const executor = connection ?? this.databaseService;
+
+    const [result] = await executor.query<ResultSetHeader>(
+        'INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at) VALUES (?, ?, ?, ?)',
+        [userId, familyId, tokenHash, expiresAt]
     );
 
     return result.insertId;
-  }
+}
 
-  async findByTokenHash(tokenHash: string): Promise<RefreshTokenRow | null>{
-    const [rows] = await this.databaseService.query<RefreshTokenRow[]>(
+  async findByTokenHash(tokenHash: string, connection?: PoolConnection): Promise<RefreshTokenRow | null>{
+    const executor = connection ?? this.databaseService;
+
+    const [rows] = await executor.query<RefreshTokenRow[]>(
         'SELECT * FROM refresh_tokens WHERE token_hash = ?',
         [tokenHash]
     );
@@ -40,8 +45,10 @@ export class RefreshTokensService {
     return rows[0] ?? null
   }
 
-  async revokeRefreshToken(id: number): Promise<boolean>{
-    const [result] = await this.databaseService.query<ResultSetHeader>(
+  async revokeRefreshToken(id: number, connection?: PoolConnection): Promise<boolean>{
+    const executor = connection ?? this.databaseService;
+
+    const [result] = await executor.query<ResultSetHeader>(
         'UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND revoked_at IS NULL;',
         [id]
     );
@@ -49,8 +56,10 @@ export class RefreshTokensService {
     return result.affectedRows === 1;
   }
 
-  async revokeTokenFamily(familyId: string): Promise<number>{
-    const [result] = await this.databaseService.query<ResultSetHeader>('UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE family_id = ? AND revoked_at IS NULL;',
+  async revokeTokenFamily(familyId: string, connection?: PoolConnection): Promise<number>{
+    const executor = connection ?? this.databaseService;
+
+    const [result] = await executor.query<ResultSetHeader>('UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE family_id = ? AND revoked_at IS NULL;',
         [familyId]
     );
 

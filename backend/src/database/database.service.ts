@@ -2,7 +2,7 @@
 import { Injectable, OnModuleDestroy } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import mysql from 'mysql2/promise';
-import type { Pool, QueryResult, FieldPacket } from "mysql2/promise";
+import type { Pool, QueryResult, FieldPacket, PoolConnection } from "mysql2/promise";
 
 // configservice는 애플리케이션에서 필요한 환경 설정값을 조회할 수 있도록 NestJS가 제공하는 서비스 
 @Injectable()
@@ -41,6 +41,36 @@ export class DatabaseService implements OnModuleDestroy {
         // SQL 실행
         return this.pool.query<T>(sql, params);
     }
+
+async transaction<T>(
+    task: (connection: PoolConnection) => Promise<T>
+): Promise<T> {
+    const connection = await this.pool.getConnection();
+    let destroyed = false;
+
+    try {
+        await connection.beginTransaction();
+
+        const result = await task(connection);
+
+        await connection.commit();
+
+        return result;
+    } catch (error) {
+        try {
+            await connection.rollback();
+        } catch {
+            connection.destroy();
+            destroyed = true;
+        }
+
+        throw error;
+    } finally {
+        if (!destroyed) {
+            connection.release();
+        }
+    }
+}
 
     async onModuleDestroy(): Promise<void>{
         await this.pool.end();

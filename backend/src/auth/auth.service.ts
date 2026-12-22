@@ -123,6 +123,18 @@ export class AuthService {
         }
     }
 
+    private createRotatedRefreshTokenData(familyId: string, expiresAt: Date): RefreshTokenData{
+        const refreshToken = this.generateRefreshToken();
+        const tokenHash = this.hashRefreshToken(refreshToken);
+
+        return {
+            refreshToken,
+            tokenHash,
+            familyId,
+            expiresAt
+        };
+    }
+
     async refresh(refreshToken: string){
         const tokenHash = this.hashRefreshToken(refreshToken);
         const storedToken = await this.refreshTokensService.findByTokenHash(tokenHash);
