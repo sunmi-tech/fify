@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcrypt';
 import { randomBytes, createHash, randomUUID } from 'node:crypto';
 import { RefreshTokensService } from './refresh-tokens.service.js';
+import { DatabaseService } from '../database/database.service.js';
 
 type UserResponse = {
     id: number;
@@ -24,9 +25,16 @@ type RefreshTokenData = {
     expiresAt: Date;
 }
 
+type RefreshResult =
+    | true
+    | {
+        refreshToken: string;
+        accessToken: string;
+    };
+
 @Injectable()
 export class AuthService {
-    constructor(private readonly usersService: UsersService, private readonly jwtService: JwtService, private readonly refreshTokensService: RefreshTokensService){}
+    constructor(private readonly usersService: UsersService, private readonly jwtService: JwtService, private readonly refreshTokensService: RefreshTokensService, private readonly databaseService: DatabaseService){}
 
     private readonly REFRESH_TOKEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -135,23 +143,133 @@ export class AuthService {
         };
     }
 
-    async refresh(refreshToken: string){
+    async refresh(refreshToken: string) {
+        // 1. 전달받은 Refresh Token 해싱
         const tokenHash = this.hashRefreshToken(refreshToken);
-        const storedToken = await this.refreshTokensService.findByTokenHash(tokenHash);
 
-        if (!storedToken){
-            throw new UnauthorizedException('유효하지 않은 Refresh Token 입니다.')
+        // 2. 기존 토큰 조회 및 Family ID 확인
+        const storedToken =
+            await this.refreshTokensService.findByTokenHash(tokenHash);
+
+        if (!storedToken) {
+            throw new UnauthorizedException(
+                '유효하지 않은 Refresh Token입니다.'
+            );
         }
 
-        // 만료 여부 검증 
-        if (storedToken.expires_at.getTime() <= Date.now()){
-            throw new UnauthorizedException('유효하지 않은 Refresh Token 입니다.')
+        // 3. 트랜잭션 시작
+        const transactionResult = await this.databaseService.transaction(
+            async (connection): Promise<RefreshResult> => {
+
+                // 4. Family 단위 잠금 획득
+                const isFamilyLocked =
+                    await this.refreshTokensService.lockTokenFamily(
+                        storedToken.family_id,
+                        connection
+                    );
+
+                if (!isFamilyLocked) {
+                    throw new UnauthorizedException(
+                        '유효하지 않은 Refresh Token입니다.'
+                    );
+                }
+
+                // 5. 잠금 획득 후 최신 토큰 조회
+                const latestToken =
+                    await this.refreshTokensService.findByTokenHashForUpdate(
+                        tokenHash,
+                        connection
+                    );
+
+                if (!latestToken) {
+                    throw new UnauthorizedException(
+                        '유효하지 않은 Refresh Token입니다.'
+                    );
+                }
+
+                // 6. Family 폐기 여부 검증
+                if (latestToken.family_revoked_at !== null) {
+                    throw new UnauthorizedException(
+                        '유효하지 않은 Refresh Token입니다.'
+                    );
+                }
+
+                // 7. 개별 토큰 폐기 여부 검증 및 Reuse Detection
+                if (latestToken.token_revoked_at !== null) {
+                    const isFamilyRevoked =
+                        await this.refreshTokensService.revokeTokenFamily(
+                            latestToken.family_id,
+                            connection
+                        );
+
+                    if (!isFamilyRevoked) {
+                        throw new Error(
+                            'Refresh Token Family 폐기에 실패했습니다.'
+                        );
+                    }
+
+                    return true;
+                }
+
+                // 8. Refresh Token 만료 여부 검증
+                if (latestToken.expires_at.getTime() <= Date.now()) {
+                    throw new UnauthorizedException(
+                        '유효하지 않은 Refresh Token입니다.'
+                    );
+                }
+
+                // 9. 새로운 Refresh Token 데이터 생성
+                const newTokenData = this.createRotatedRefreshTokenData(
+                    latestToken.family_id,
+                    latestToken.expires_at
+                );
+
+                // 10. 기존 Refresh Token 폐기
+                const isRevoked =
+                    await this.refreshTokensService.revokeRefreshToken(
+                        latestToken.id,
+                        connection
+                    );
+
+                if (!isRevoked) {
+                    throw new UnauthorizedException(
+                        '유효하지 않은 Refresh Token입니다.'
+                    );
+                }
+
+                // 11. 새로운 Refresh Token 저장
+                await this.refreshTokensService.createRefreshToken(
+                    newTokenData.familyId,
+                    newTokenData.tokenHash,
+                    connection
+                );
+
+                // 12. 새로운 Access Token 발급
+                const payload = {
+                    sub: latestToken.user_id
+                };
+
+                const accessToken =
+                    await this.jwtService.signAsync(payload);
+
+                // 13. 신규 토큰 정보 반환
+                return {
+                    refreshToken: newTokenData.refreshToken,
+                    accessToken
+                };
+            }
+        );
+
+        // 14. Reuse Detection 결과 처리
+        // 트랜잭션이 Commit된 이후 실행
+        if (transactionResult === true) {
+            throw new UnauthorizedException(
+                '유효하지 않은 Refresh Token입니다.'
+            );
         }
 
-        // 폐기 여부 검증 
-        if(storedToken.revoked_at !== null){
-            await this.refreshTokensService.revokeTokenFamily(storedToken.family_id);
-            throw new UnauthorizedException('유효하지 않은 Refresh Token 입니다.')
-        }
+        // 15. 정상적인 재발급 결과 반환
+        return transactionResult;
     }
+
 }
