@@ -15,7 +15,13 @@ type RegisterResponse = UserResponse
 
 type LoginResponse = {
     accessToken: string;
+    refreshToken: string;
     user : UserResponse;
+}
+
+type RefreshResponse = {
+    accessToken: string;
+    refreshToken: string;
 }
 
 type RefreshTokenData = {
@@ -25,12 +31,7 @@ type RefreshTokenData = {
     expiresAt: Date;
 }
 
-type RefreshResult =
-    | true
-    | {
-        refreshToken: string;
-        accessToken: string;
-    };
+type RefreshResult = true | RefreshResponse;
 
 @Injectable()
 export class AuthService {
@@ -79,9 +80,28 @@ export class AuthService {
 
         // Access Token 발급
         const accessToken = await this.jwtService.signAsync(payload);
+        // Refresh Token 발급
+        const tokenData = this.createRefreshTokenData();
+
+        await this.databaseService.transaction(async (connection) => {
+            // Family 테이블에 로그인 세션 정보 저장
+            await this.refreshTokensService.createTokenFamily(
+                tokenData.familyId,
+                user.id,
+                tokenData.expiresAt,
+                connection
+            );
+            // Token 테이블에 해시값 저장 
+        await this.refreshTokensService.createRefreshToken(
+            tokenData.familyId,
+            tokenData.tokenHash,
+            connection
+        );
+        });
 
         return {
             accessToken,
+            refreshToken : tokenData.refreshToken,
             user: {
                 id:user.id,
                 email: user.email
@@ -143,7 +163,7 @@ export class AuthService {
         };
     }
 
-    async refresh(refreshToken: string) {
+    async refresh(refreshToken: string): Promise<RefreshResponse> {
         // 1. 전달받은 Refresh Token 해싱
         const tokenHash = this.hashRefreshToken(refreshToken);
 
@@ -174,14 +194,17 @@ export class AuthService {
                     );
                 }
 
-                // 5. 잠금 획득 후 최신 토큰 조회
+                // 5. 잠금 획득 후 최신 토큰 조회 및 Family ID 검증
                 const latestToken =
                     await this.refreshTokensService.findByTokenHashForUpdate(
                         tokenHash,
                         connection
                     );
 
-                if (!latestToken) {
+                if (
+                    !latestToken ||
+                    latestToken.family_id !== storedToken.family_id
+                ) {
                     throw new UnauthorizedException(
                         '유효하지 않은 Refresh Token입니다.'
                     );
@@ -194,7 +217,19 @@ export class AuthService {
                     );
                 }
 
-                // 7. 개별 토큰 폐기 여부 검증 및 Reuse Detection
+                // 7. Refresh Token 만료 여부 검증
+                const expiresAtMs = latestToken.expires_at.getTime();
+
+                if (
+                    !Number.isFinite(expiresAtMs) ||
+                    expiresAtMs <= Date.now()
+                ) {
+                    throw new UnauthorizedException(
+                        '유효하지 않은 Refresh Token입니다.'
+                    );
+                }
+
+                // 8. 개별 토큰 폐기 여부 검증 및 Reuse Detection
                 if (latestToken.token_revoked_at !== null) {
                     const isFamilyRevoked =
                         await this.refreshTokensService.revokeTokenFamily(
@@ -209,13 +244,6 @@ export class AuthService {
                     }
 
                     return true;
-                }
-
-                // 8. Refresh Token 만료 여부 검증
-                if (latestToken.expires_at.getTime() <= Date.now()) {
-                    throw new UnauthorizedException(
-                        '유효하지 않은 Refresh Token입니다.'
-                    );
                 }
 
                 // 9. 새로운 Refresh Token 데이터 생성
@@ -270,6 +298,31 @@ export class AuthService {
 
         // 15. 정상적인 재발급 결과 반환
         return transactionResult;
+    }
+
+    async logout(refreshToken: string): Promise<void> {
+        // 1. refreshToken 해싱
+        const tokenHash = this.hashRefreshToken(refreshToken);
+        // 2. DB에서 기존 토큰 조회
+        const storedToken = await this.refreshTokensService.findByTokenHash(tokenHash);
+
+        // DB에 토큰이 없으면 로그아웃 종로
+        if (!storedToken){
+            return;
+        }
+
+        // 3. 트랜젝션 시작
+        await this.databaseService.transaction(async (connection) => {
+            // 4. Family 잠금 획득
+            const isFamilyLocked = await this.refreshTokensService.lockTokenFamily(storedToken.family_id, connection);
+
+            if (!isFamilyLocked){
+                return ;
+            }
+
+            // 5. Family 전체 폐기
+            await this.refreshTokensService.revokeTokenFamily(storedToken.family_id, connection);
+        })
     }
 
 }

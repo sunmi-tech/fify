@@ -31,19 +31,17 @@ export class RefreshTokensService {
   }
 
   async createRefreshToken(
-    familyId: string,
-    tokenHash: string,
-    connection?: PoolConnection
-): Promise<number> {
-    const executor = connection ?? this.databaseService;
+      familyId: string,
+      tokenHash: string,
+      connection: PoolConnection
+  ): Promise<number> {
+      const [result] = await connection.query<ResultSetHeader>(
+          'INSERT INTO refresh_tokens (family_id, token_hash) VALUES (?, ?)',
+          [familyId, tokenHash]
+      );
 
-    const [result] = await executor.query<ResultSetHeader>(
-        'INSERT INTO refresh_tokens (family_id, token_hash) VALUES (?, ?)',
-        [familyId, tokenHash]
-    );
-
-    return result.insertId;
-}
+      return result.insertId;
+  }
 
   async findByTokenHash(tokenHash: string, connection?: PoolConnection): Promise<RefreshTokenRow | null>{
     const executor = connection ?? this.databaseService;
@@ -92,15 +90,19 @@ export class RefreshTokensService {
       return rows[0] ?? null;
   }
 
-  async revokeRefreshToken(id: number, connection?: PoolConnection): Promise<boolean>{
-    const executor = connection ?? this.databaseService;
+  async revokeRefreshToken(
+      id: number,
+      connection: PoolConnection
+  ): Promise<boolean> {
+      const [result] = await connection.query<ResultSetHeader>(
+          `UPDATE refresh_tokens
+          SET revoked_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+            AND revoked_at IS NULL`,
+          [id]
+      );
 
-    const [result] = await executor.query<ResultSetHeader>(
-        'UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND revoked_at IS NULL;',
-        [id]
-    );
-
-    return result.affectedRows === 1;
+      return result.affectedRows === 1;
   }
 
   async lockTokenFamily(familyId: string, connection: PoolConnection ): Promise<boolean>{
