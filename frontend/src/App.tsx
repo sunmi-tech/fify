@@ -2,6 +2,7 @@ import "./App.css";
 import GoalList from "./components/GoalList";
 import { useGoals } from "./hooks/useGoals";
 import GoalForm from "./components/GoalForm";
+import { useAuthStore } from "./store/auth.store";
 
 function App() {
   const {
@@ -15,9 +16,25 @@ function App() {
     removeGoal
   } = useGoals();
 
+  const authStatus =  useAuthStore((state) => state.status);
+  const user = useAuthStore((state) => state.user);
+  const setAuth = useAuthStore((state) => state.setAuth);
+  const clearAuth = useAuthStore((state) => state.clearAuth);
+
+
   return (
     <div>
       <h1>FIFY</h1>
+      <div>
+        <p>인증 상태 : {authStatus}</p>
+        <p>사용자 : {user?.email ?? "로그인 되지 않음"}</p>
+      </div>
+
+      <button onClick={() => setAuth('example-access-token', {id: 1, email: 'test@example.com'})}>
+        로그인 상태 테스트
+      </button>
+      <button onClick={clearAuth}>로그아웃 테스트</button>
+
       <button disabled={isLoading} onClick={getGoals}>
         {isLoading ? "불러오는 중 ..." : "목표 불러오기"}
       </button>
